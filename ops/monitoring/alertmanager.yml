@@ -1,0 +1,9 @@
+route:
+  receiver: operator-review
+  group_by: [alertname, chain]
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 4h
+receivers:
+  # Visible in Alertmanager. Wire an operator-owned receiver before deployment.
+  - name: operator-review

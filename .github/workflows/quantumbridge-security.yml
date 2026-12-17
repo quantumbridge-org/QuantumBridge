@@ -1,0 +1,136 @@
+name: QuantumBridge security
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: quantumbridge-security-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [root, gateway, ops, frontend, server, marketmaker]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 22.23.5
+      - name: Prepare locked dependencies
+        if: matrix.suite != 'gateway' && matrix.suite != 'ops'
+        env:
+          SUITE: ${{ matrix.suite }}
+        run: |
+          if [[ "$SUITE" != root ]]; then cd "$SUITE"; fi
+          npm ci
+      - name: Fetch and verify the approved Hyperion test bundle
+        if: matrix.suite == 'root'
+        env:
+          QB_TOOLCHAIN_URL: ${{ vars.QB_TOOLCHAIN_URL }}
+          QB_TOOLCHAIN_SHA256: ${{ vars.QB_TOOLCHAIN_SHA256 }}
+        run: |
+          set -euo pipefail
+          if [[ "$QB_TOOLCHAIN_URL" != https://* || ! "$QB_TOOLCHAIN_SHA256" =~ ^[0-9a-f]{64}$ ]]; then
+            echo 'Configure the reviewed public Linux toolchain bundle URL and SHA-256.'
+            exit 1
+          fi
+          bundle="$RUNNER_TEMP/qb-toolchain.tar.gz"
+          dir="$RUNNER_TEMP/qb-toolchain"
+          mkdir -m 700 "$dir"
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 120 --output "$bundle" "$QB_TOOLCHAIN_URL"
+          printf '%s  %s\n' "$QB_TOOLCHAIN_SHA256" "$bundle" | sha256sum --check --status
+          python3 -m tarfile --filter data -e "$bundle" "$dir"
+          test -x "$dir/bin/hypc-evm"
+          test -x "$dir/bin/hypc-qrl"
+          test -x "$dir/bin/hyptest"
+          test -x "$dir/bin/anvil"
+          test -f "$dir/lib/libqrvmone.so.0.11.0"
+          printf '%s\n' "$dir/bin" >> "$GITHUB_PATH"
+          {
+            printf 'EVM_HYPC_BIN=%s/bin/hypc-evm\n' "$dir"
+            printf 'QRL_HYPC_BIN=%s/bin/hypc-qrl\n' "$dir"
+            printf 'HYPERION_HYPTEST=%s/bin/hyptest\n' "$dir"
+            printf 'QRVMONE_LIBRARY=%s/lib/libqrvmone.so.0.11.0\n' "$dir"
+            printf 'LD_LIBRARY_PATH=%s/lib\n' "$dir"
+          } >> "$GITHUB_ENV"
+      - name: Run suite
+        env:
+          SUITE: ${{ matrix.suite }}
+        run: |
+          set -euo pipefail
+          first_cpu="$(awk '/^Cpus_allowed_list:/ {print $2}' /proc/self/status | cut -d, -f1 | cut -d- -f1)"
+          # The suites serve their local mocks only. Drop outbound networking.
+          sudo unshare --net -- bash -eu -c '
+            ip link set lo up
+            exec setpriv --reuid="$SUDO_UID" --regid="$SUDO_GID" --init-groups --no-new-privs \
+              env PATH="$3" EVM_HYPC_BIN="$4" QRL_HYPC_BIN="$5" HYPERION_HYPTEST="$6" \
+              QRVMONE_LIBRARY="$7" LD_LIBRARY_PATH="$8" bash -eu -c "\
+                case \"\$1\" in
+                  root) taskset -c \"\$2\" npm test;;
+                  gateway) cd packages/gateway; taskset -c \"\$2\" npm test;;
+                  ops) cd ops; taskset -c \"\$2\" node --test --test-concurrency=1 tests/*.test.mjs;;
+                  frontend) cd frontend; taskset -c \"\$2\" npm test -- --maxWorkers=1; taskset -c \"\$2\" npm run build;;
+                  server|marketmaker) cd \"\$1\"; taskset -c \"\$2\" npm test;;
+                  *) exit 2;;
+                esac
+              " bash "$1" "$2"
+          ' bash "$SUITE" "$first_cpu" "$PATH" "${EVM_HYPC_BIN:-}" "${QRL_HYPC_BIN:-}" \
+              "${HYPERION_HYPTEST:-}" "${QRVMONE_LIBRARY:-}" "${LD_LIBRARY_PATH:-}"
+
+
+  security:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install checksum-pinned scanner binaries
+        shell: bash
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/qb-scanners"
+          mkdir -m 700 "$dir"
+          install_tool() {
+            local tool="$1" url="$2" sha="$3"
+            local download="$dir/$tool.download"
+            curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 90 --output "$download" "$url"
+            printf '%s  %s\n' "$sha" "$download" | sha256sum --check --status
+            if [[ "$url" == *.tar.gz ]]; then tar -xOzf "$download" "$tool" > "$dir/$tool"; else mv "$download" "$dir/$tool"; fi
+            chmod 700 "$dir/$tool"
+          }
+          install_tool osv-scanner https://github.com/google/osv-scanner/releases/download/v2.7.1/osv-scanner_linux_amd64 fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8
+          install_tool syft https://github.com/anchore/syft/releases/download/v1.38.2/syft_1.38.2_linux_amd64.tar.gz 6aa9a7b9e53c0f06e2d79fb24641cc1c856bb41702c282a577691f54bad94996
+          install_tool grant https://github.com/anchore/grant/releases/download/v0.3.0/grant_0.3.0_linux_amd64.tar.gz ea0f3b95b3822a30792ff45cba1e0dca27b64bc2b2b05816fbfbe9a387e04e07
+          install_tool gitleaks https://github.com/gitleaks/gitleaks/releases/download/v8.30.0/gitleaks_8.30.0_linux_x64.tar.gz 79a3ab579b53f71efd634f3aaf7e04a0fa0cf206b7ed434638d1547a2470a66e
+          printf '%s\n' "$dir" >> "$GITHUB_PATH"
+      - name: OSV dependency scan
+        run: osv-scanner scan source -r .
+      - name: Syft SBOM and Grant license check
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          syft scan dir:. -o "syft-json=$RUNNER_TEMP/quantumbridge.sbom.json"
+          test -s "$RUNNER_TEMP/quantumbridge.sbom.json"
+          grant check --unlicensed "$RUNNER_TEMP/quantumbridge.sbom.json"
+      - name: Gitleaks pull-request scan
+        if: ${{ !cancelled() }}
+        env:
+          BASE_COMMIT: ${{ github.event.pull_request.base.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          base="${BASE_COMMIT:-HEAD^}"
+          gitleaks git --redact=100 --log-opts="$base..HEAD" .

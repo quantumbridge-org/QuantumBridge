@@ -1,0 +1,14 @@
+**
+!config/
+!config/protocol-v2.json
+!config/finality-policy.mjs
+!config/finality-policy.d.mts
+!config/qrl-networks.mjs
+!config/qrl-networks.d.mts
+!config/protocol-v2-vectors.json
+!marketmaker/
+!marketmaker/package.json
+!marketmaker/package-lock.json
+!marketmaker/tsconfig.json
+!marketmaker/src/
+!marketmaker/src/**

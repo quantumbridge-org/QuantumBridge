@@ -1,0 +1,68 @@
+==== ExternalSource: _canonical/HTLC.hyp ====
+==== Source: Q128HTLC.hyp ====
+import {HTLC} from "_canonical/HTLC.hyp";
+
+contract Q128HTLC {
+    HTLC private htlc;
+
+    constructor() {
+        htlc = new HTLC();
+    }
+
+    function exerciseRecipientAliases(address firstRecipient, address secondRecipient)
+        external
+        payable
+        returns (bool)
+    {
+        require(msg.value >= 2, "value");
+        bytes32 firstHashlock = bytes32(uint256(1));
+        bytes32 secondHashlock = bytes32(uint256(2));
+        uint256 timeout = type(uint256).max;
+
+        htlc.lockNative{value: 1}(firstHashlock, firstRecipient, timeout);
+        htlc.lockNative{value: 1}(secondHashlock, secondRecipient, timeout);
+
+        HTLC.Swap memory firstSwap = htlc.getSwap(firstHashlock);
+        HTLC.Swap memory secondSwap = htlc.getSwap(secondHashlock);
+        require(firstSwap.recipient == firstRecipient, "first recipient aliased");
+        require(secondSwap.recipient == secondRecipient, "second recipient aliased");
+        require(firstSwap.recipient != secondSwap.recipient, "recipient identities collapsed");
+        require(firstSwap.initiator == address(this), "first initiator");
+        require(secondSwap.initiator == address(this), "second initiator");
+        return true;
+    }
+
+    function exerciseAssignedAliases(address firstRecipient, address secondRecipient)
+        external
+        payable
+        returns (bool)
+    {
+        require(msg.value >= 2, "value");
+        bytes32 firstHashlock = bytes32(uint256(3));
+        bytes32 secondHashlock = bytes32(uint256(4));
+        uint256 timeout = type(uint256).max;
+
+        htlc.lockNativeOpen{value: 1}(firstHashlock, timeout);
+        htlc.lockNativeOpen{value: 1}(secondHashlock, timeout);
+        htlc.assign(firstHashlock, firstRecipient);
+        htlc.assign(secondHashlock, secondRecipient);
+
+        HTLC.Swap memory firstSwap = htlc.getSwap(firstHashlock);
+        HTLC.Swap memory secondSwap = htlc.getSwap(secondHashlock);
+        require(firstSwap.recipient == firstRecipient, "first assignment aliased");
+        require(secondSwap.recipient == secondRecipient, "second assignment aliased");
+        require(firstSwap.recipient != secondSwap.recipient, "assigned identities collapsed");
+        return true;
+    }
+}
+// ====
+// compileViaYul: also
+// ----
+// exerciseRecipientAliases(address,address), 2 quanta: Q1111111111111111111111111111111111111111111111111111111111111111c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3, Qa5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3 -> true
+// ~ emit Locked(bytes32,address,address,address,uint256,uint256) from Qbf516a9ed73415827a9b7ebe565b2a2f54d9480860af6e230d858ca8c9a65c60b27398ae67a2813a4c4c789a2c5e99b1b92c1fad6565e9f96c96f525e528b488: #0x01, #Q719edbf47d4c270f39cfc6b3e97e7312b5fc1a4a769bfdc4544ce960f9df9199a578cc81f56f49da5d91e3a6a4a1c67f7043cd900897ae0f8a446150858fbcff, #Q1111111111111111111111111111111111111111111111111111111111111111c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3, Q00, 0x01, 0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff
+// ~ emit Locked(bytes32,address,address,address,uint256,uint256) from Qbf516a9ed73415827a9b7ebe565b2a2f54d9480860af6e230d858ca8c9a65c60b27398ae67a2813a4c4c789a2c5e99b1b92c1fad6565e9f96c96f525e528b488: #0x02, #Q719edbf47d4c270f39cfc6b3e97e7312b5fc1a4a769bfdc4544ce960f9df9199a578cc81f56f49da5d91e3a6a4a1c67f7043cd900897ae0f8a446150858fbcff, #Qa5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3, Q00, 0x01, 0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff
+// exerciseAssignedAliases(address,address), 2 quanta: Q2222222222222222222222222222222222222222222222222222222222222222c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3, Qb6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3 -> true
+// ~ emit Locked(bytes32,address,address,address,uint256,uint256) from Qbf516a9ed73415827a9b7ebe565b2a2f54d9480860af6e230d858ca8c9a65c60b27398ae67a2813a4c4c789a2c5e99b1b92c1fad6565e9f96c96f525e528b488: #0x03, #Q719edbf47d4c270f39cfc6b3e97e7312b5fc1a4a769bfdc4544ce960f9df9199a578cc81f56f49da5d91e3a6a4a1c67f7043cd900897ae0f8a446150858fbcff, #Q00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000, Q00, 0x01, 0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff
+// ~ emit Locked(bytes32,address,address,address,uint256,uint256) from Qbf516a9ed73415827a9b7ebe565b2a2f54d9480860af6e230d858ca8c9a65c60b27398ae67a2813a4c4c789a2c5e99b1b92c1fad6565e9f96c96f525e528b488: #0x04, #Q719edbf47d4c270f39cfc6b3e97e7312b5fc1a4a769bfdc4544ce960f9df9199a578cc81f56f49da5d91e3a6a4a1c67f7043cd900897ae0f8a446150858fbcff, #Q00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000, Q00, 0x01, 0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff
+// ~ emit Assigned(bytes32,address) from Qbf516a9ed73415827a9b7ebe565b2a2f54d9480860af6e230d858ca8c9a65c60b27398ae67a2813a4c4c789a2c5e99b1b92c1fad6565e9f96c96f525e528b488: #0x03, #Q2222222222222222222222222222222222222222222222222222222222222222c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3
+// ~ emit Assigned(bytes32,address) from Qbf516a9ed73415827a9b7ebe565b2a2f54d9480860af6e230d858ca8c9a65c60b27398ae67a2813a4c4c789a2c5e99b1b92c1fad6565e9f96c96f525e528b488: #0x04, #Qb6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6b6c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3

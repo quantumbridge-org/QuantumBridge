@@ -1,0 +1,515 @@
+{
+  "version": "2",
+  "description": "Fixed V2 test vector: Order maker Q + 128 twos, ETH maker 0x + 40 ones, ETH to QRL, amounts 1000000000000000 and 2000000000000000, public, no prelock; issuedAt 1800000000, expiresAt 1800003600, order nonce 42 repeated, maker token ab repeated, zero share. Intent: Q + 128 threes, ETH 0x + 40 twos, nonce 43 repeated, issuedAt +10, expiresAt +130; release secret 55 repeated. Fill: nonce 44 repeated, issuedAt +20, respondBy +80, hashlock 66 repeated, T1 +3600, T2 +1800. Cancel: nonce 45 repeated, issuedAt +30, reason 1. Hex repetitions denote bytes unless specified as characters. The digests below are bound to the HTLCv3 deployment addresses in config/protocol-v2.json; the HTLCv2 addresses produced a different signing domain and are recorded in docs/DEPLOYMENTS.md as history.",
+  "domain": {
+    "name": "QuantaSwap",
+    "version": "2",
+    "ethChainId": "11155111",
+    "ethHtlc": "eip155:11155111:0x3f49aca1f65b3d31271016396df450cfa816418d",
+    "qrlChainId": "32382",
+    "qrlGenesisHash": "0x880e3f8219e3973925460db9301c8a7c5a749ba112bf53d2cf147753d9a95aab5b9daea6da1e87e9d55ec622db2e98bf71b6728e1b8a65585d7a59b93785b1e7",
+    "qrlHtlc": "Qbd9689e8b11ffb1c41fa621b0dd277a29f0676c915b526a1d15240d03862e4afbedd19ca511fcacf2185130bede180bd152448a1a217d2ab0e14fa92324cbdb9"
+  },
+  "expected": {
+    "makerCapabilityZero": "0x59aa4f3115692702a2fac436240f220c24b278d6e8720a6bd0ddc697cbdd1549",
+    "shareCapabilityOne": "0x35ce99bb9155eaf860a94bfcb1669cceca9acd5351c89e2d2a65ae2e5a4a6b30",
+    "orderId": "680f1ac51008253a70792f659dfd37f2371ee2f3fcddf853605e8eea2711f079",
+    "orderDigest": "0xaff5cd80870121c3ebd943aa61923641930900c7aee892c2061c8b2b12ee3149",
+    "messageDigest": "0x94f25fe77b5d4b2848a09910bf95e601c6cda6126fb93739f69c7926891bbb83c261bd25af6a1a89b820dab4bd2170090f611ae28442408b8736f5b1a94b3eff",
+    "releaseCommitment": "0xa043f8332520a3e8c57d240055bd3f1f4409fd90e55c2832de383c908a849fae",
+    "intentDigest": "0x57a596a1c1542812a03c238c6b8ff30eb6922d5e0cc137974c4f9f1118e00095",
+    "fillDigest": "0x3ecdb010720e3c02e450a77e4c404bfb797dbb43dc7e881cb5a6a5ece27ea882",
+    "cancelDigest": "0xb90911f07a39e2101ab27655d8b2eee1ce486757bdf5f91775ecc57239a6fee8"
+  },
+  "quote": {
+    "body": {
+      "makerEthAccount": "0x1111111111111111111111111111111111111111",
+      "makerQrlAccount": "Q22222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222",
+      "asset": "ETH",
+      "buyWeiPerUnit": "1980000000000000000000",
+      "sellWeiPerUnit": "2020000000000000000000",
+      "minAssetUnits": "1000000000000000",
+      "maxBuyAssetUnits": "100000000000000000",
+      "maxSellAssetUnits": "50000000000000000",
+      "orderLifetimeS": 480,
+      "sponsoredPayout": true
+    },
+    "auth": {
+      "issuedAt": 1800000000,
+      "expiresAt": 1800000090,
+      "nonce": "0x4646464646464646464646464646464646464646464646464646464646464646"
+    },
+    "expected": {
+      "quoteDigest": "0x1e87b16feb042e3e7df2207ecf2a59282b9ae877e724b4da2453f09a94ac0997"
+    }
+  },
+  "swapRequest": {
+    "request": {
+      "v": 1,
+      "makerQrlAccount": "Q22222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222",
+      "quoteDigest": "0x1e87b16feb042e3e7df2207ecf2a59282b9ae877e724b4da2453f09a94ac0997",
+      "direction": "eth->qrl",
+      "asset": "ETH",
+      "fromAmount": "10000000000000000",
+      "toAmount": "20200000000000000000",
+      "takerEthAccount": "0x2222222222222222222222222222222222222222",
+      "takerQrlAccount": "Q33333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333",
+      "payout": "sponsored",
+      "issuedAt": 1800000010,
+      "expiresAt": 1800000040,
+      "nonce": "0x4747474747474747474747474747474747474747474747474747474747474747"
+    },
+    "expected": {
+      "canonical": "[1,\"Q22222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222222\",\"0x1e87b16feb042e3e7df2207ecf2a59282b9ae877e724b4da2453f09a94ac0997\",\"eth->qrl\",\"ETH\",\"10000000000000000\",\"20200000000000000000\",\"0x2222222222222222222222222222222222222222\",\"Q33333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333\",\"sponsored\",1800000010,1800000040,\"0x4747474747474747474747474747474747474747474747474747474747474747\"]",
+      "requestDigest": "0xdbfab7d155e02ed5adb1a84341d5da2a6a134160c8483cf704f25f39515eb586",
+      "orderNonce": "0xd05ec1ce036e0befc4444ff32ec53f89f53f88237de5fa6f3a926bfec820b38e",
+      "shareToken": "ae48875b03e567412356bc8c366044c6bdfd6acb31e06bfde17ff8558ecfc448",
+      "shareTokenCommitment": "0x938cde5cb2fa62525133178af155487518ac422a6ed171b2b46d9ce47778abcc",
+      "orderId": "2958827426b61c9d44a4ca5f6022eb01e5cc4784836a7443837cdc16c0b864c4"
+    }
+  },
+  "fitCases": [
+    {
+      "name": "user gives ETH, exact price",
+      "quote": {
+        "asset": "ETH",
+        "buy": "1980000000000000000000",
+        "sell": "2020000000000000000000",
+        "min": "1000000000000000",
+        "maxBuy": "100000000000000000",
+        "maxSell": "50000000000000000",
+        "sponsored": true
+      },
+      "direction": "qrl->eth",
+      "payout": "self",
+      "fromAmount": "19800000000000000000",
+      "toAmount": "10000000000000000",
+      "fits": true
+    },
+    {
+      "name": "user gives ETH, one wei of QRL too many",
+      "quote": {
+        "asset": "ETH",
+        "buy": "1980000000000000000000",
+        "sell": "2020000000000000000000",
+        "min": "1000000000000000",
+        "maxBuy": "100000000000000000",
+        "maxSell": "50000000000000000",
+        "sponsored": true
+      },
+      "direction": "qrl->eth",
+      "payout": "self",
+      "fromAmount": "19800000000000000001",
+      "toAmount": "10000000000000000",
+      "fits": false
+    },
+    {
+      "name": "user gives ETH, less QRL than the price",
+      "quote": {
+        "asset": "ETH",
+        "buy": "1980000000000000000000",
+        "sell": "2020000000000000000000",
+        "min": "1000000000000000",
+        "maxBuy": "100000000000000000",
+        "maxSell": "50000000000000000",
+        "sponsored": true
+      },
+      "direction": "qrl->eth",
+      "payout": "self",
+      "fromAmount": "19799999999999999999",
+      "toAmount": "10000000000000000",
+      "fits": true
+    },
+    {
+      "name": "user gives ETH, at the minimum",
+      "quote": {
+        "asset": "ETH",
+        "buy": "1980000000000000000000",
+        "sell": "2020000000000000000000",
+        "min": "1000000000000000",
+        "maxBuy": "100000000000000000",
+        "maxSell": "50000000000000000",
+        "sponsored": true
+      },
+      "direction": "qrl->eth",
+      "payout": "self",
+      "fromAmount": "1980000000000000000",
+      "toAmount": "1000000000000000",
+      "fits": true
+    },
+    {
+      "name": "user gives ETH, below the minimum",
+      "quote": {
+        "asset": "ETH",
+        "buy": "1980000000000000000000",
+        "sell": "2020000000000000000000",
+        "min": "1000000000000000",
+        "maxBuy": "100000000000000000",
+        "maxSell": "50000000000000000",
+        "sponsored": true
+      },
+      "direction": "qrl->eth",
+      "payout": "self",
+      "fromAmount": "1979999999999998020",
+      "toAmount": "999999999999999",
+      "fits": false
+    },
+    {
+      "name": "user gives ETH, at the live maximum",
+      "quote": {
+        "asset": "ETH",
+        "buy": "1980000000000000000000",
+        "sell": "2020000000000000000000",
+        "min": "1000000000000000",
+        "maxBuy": "100000000000000000",
+        "maxSell": "50000000000000000",
+        "sponsored": true
+      },
+      "direction": "qrl->eth",
+      "payout": "self",
+      "fromAmount": "198000000000000000000",
+      "toAmount": "100000000000000000",
+      "fits": true
+    },
+    {
+      "name": "user gives ETH, above the live maximum",
+      "quote": {
+        "asset": "ETH",
+        "buy": "1980000000000000000000",
+        "sell": "2020000000000000000000",
+        "min": "1000000000000000",
+        "maxBuy": "100000000000000000",
+        "maxSell": "50000000000000000",
+        "sponsored": true
+      },
+      "direction": "qrl->eth",
+      "payout": "self",
+      "fromAmount": "198000000000000001980",
+      "toAmount": "100000000000000001",
+      "fits": false
+    },
+    {
+      "name": "user gives ETH, buying side closed",
+      "quote": {
+        "asset": "ETH",
+        "buy": "0",
+        "sell": "2020000000000000000000",
+        "min": "1000000000000000",
+        "maxBuy": "100000000000000000",
+        "maxSell": "50000000000000000",
+        "sponsored": true
+      },
+      "direction": "qrl->eth",
+      "payout": "self",
+      "fromAmount": "1",
+      "toAmount": "1000000000000000",
+      "fits": false
+    },
+    {
+      "name": "user gives QRL, exact price",
+      "quote": {
+        "asset": "ETH",
+        "buy": "1980000000000000000000",
+        "sell": "2020000000000000000000",
+        "min": "1000000000000000",
+        "maxBuy": "100000000000000000",
+        "maxSell": "50000000000000000",
+        "sponsored": true
+      },
+      "direction": "eth->qrl",
+      "payout": "self",
+      "fromAmount": "10000000000000000",
+      "toAmount": "20200000000000000000",
+      "fits": true
+    },
+    {
+      "name": "user gives QRL, one wei of QRL short",
+      "quote": {
+        "asset": "ETH",
+        "buy": "1980000000000000000000",
+        "sell": "2020000000000000000000",
+        "min": "1000000000000000",
+        "maxBuy": "100000000000000000",
+        "maxSell": "50000000000000000",
+        "sponsored": true
+      },
+      "direction": "eth->qrl",
+      "payout": "self",
+      "fromAmount": "10000000000000000",
+      "toAmount": "20199999999999999999",
+      "fits": false
+    },
+    {
+      "name": "user gives QRL, more QRL than the price",
+      "quote": {
+        "asset": "ETH",
+        "buy": "1980000000000000000000",
+        "sell": "2020000000000000000000",
+        "min": "1000000000000000",
+        "maxBuy": "100000000000000000",
+        "maxSell": "50000000000000000",
+        "sponsored": true
+      },
+      "direction": "eth->qrl",
+      "payout": "self",
+      "fromAmount": "10000000000000000",
+      "toAmount": "20200000000000000001",
+      "fits": true
+    },
+    {
+      "name": "user gives QRL, at the live maximum",
+      "quote": {
+        "asset": "ETH",
+        "buy": "1980000000000000000000",
+        "sell": "2020000000000000000000",
+        "min": "1000000000000000",
+        "maxBuy": "100000000000000000",
+        "maxSell": "50000000000000000",
+        "sponsored": true
+      },
+      "direction": "eth->qrl",
+      "payout": "self",
+      "fromAmount": "50000000000000000",
+      "toAmount": "101000000000000000000",
+      "fits": true
+    },
+    {
+      "name": "user gives QRL, above the live maximum",
+      "quote": {
+        "asset": "ETH",
+        "buy": "1980000000000000000000",
+        "sell": "2020000000000000000000",
+        "min": "1000000000000000",
+        "maxBuy": "100000000000000000",
+        "maxSell": "50000000000000000",
+        "sponsored": true
+      },
+      "direction": "eth->qrl",
+      "payout": "self",
+      "fromAmount": "50000000000000001",
+      "toAmount": "101000000000000002020",
+      "fits": false
+    },
+    {
+      "name": "user gives QRL, below the minimum",
+      "quote": {
+        "asset": "ETH",
+        "buy": "1980000000000000000000",
+        "sell": "2020000000000000000000",
+        "min": "1000000000000000",
+        "maxBuy": "100000000000000000",
+        "maxSell": "50000000000000000",
+        "sponsored": true
+      },
+      "direction": "eth->qrl",
+      "payout": "self",
+      "fromAmount": "999999999999999",
+      "toAmount": "2019999999999997980",
+      "fits": false
+    },
+    {
+      "name": "user gives USDC, exact price",
+      "quote": {
+        "asset": "USDC",
+        "buy": "25000000000000000000",
+        "sell": "26000000000000000000",
+        "min": "1000000",
+        "maxBuy": "200000000",
+        "maxSell": "200000000",
+        "sponsored": true
+      },
+      "direction": "qrl->eth",
+      "payout": "self",
+      "fromAmount": "25000000000000000000",
+      "toAmount": "1000000",
+      "fits": true
+    },
+    {
+      "name": "user gives USDC, fractional price edge",
+      "quote": {
+        "asset": "USDC",
+        "buy": "25000000000000000000",
+        "sell": "26000000000000000000",
+        "min": "1000000",
+        "maxBuy": "200000000",
+        "maxSell": "200000000",
+        "sponsored": true
+      },
+      "direction": "qrl->eth",
+      "payout": "self",
+      "fromAmount": "37500000000000000000",
+      "toAmount": "1500000",
+      "fits": true
+    },
+    {
+      "name": "user gives USDC, one wei over",
+      "quote": {
+        "asset": "USDC",
+        "buy": "25000000000000000000",
+        "sell": "26000000000000000000",
+        "min": "1000000",
+        "maxBuy": "200000000",
+        "maxSell": "200000000",
+        "sponsored": true
+      },
+      "direction": "qrl->eth",
+      "payout": "self",
+      "fromAmount": "37500000000000000001",
+      "toAmount": "1500000",
+      "fits": false
+    },
+    {
+      "name": "user gives QRL for USDC, exact price",
+      "quote": {
+        "asset": "USDC",
+        "buy": "25000000000000000000",
+        "sell": "26000000000000000000",
+        "min": "1000000",
+        "maxBuy": "200000000",
+        "maxSell": "200000000",
+        "sponsored": true
+      },
+      "direction": "eth->qrl",
+      "payout": "self",
+      "fromAmount": "2000000",
+      "toAmount": "52000000000000000000",
+      "fits": true
+    },
+    {
+      "name": "user gives QRL for USDC, one wei short",
+      "quote": {
+        "asset": "USDC",
+        "buy": "25000000000000000000",
+        "sell": "26000000000000000000",
+        "min": "1000000",
+        "maxBuy": "200000000",
+        "maxSell": "200000000",
+        "sponsored": true
+      },
+      "direction": "eth->qrl",
+      "payout": "self",
+      "fromAmount": "2000000",
+      "toAmount": "51999999999999999999",
+      "fits": false
+    },
+    {
+      "name": "user gives QRL for USDC, selling side closed",
+      "quote": {
+        "asset": "USDC",
+        "buy": "25000000000000000000",
+        "sell": "0",
+        "min": "1000000",
+        "maxBuy": "200000000",
+        "maxSell": "200000000",
+        "sponsored": true
+      },
+      "direction": "eth->qrl",
+      "payout": "self",
+      "fromAmount": "2000000",
+      "toAmount": "52000000000000000000",
+      "fits": false
+    },
+    {
+      "name": "zero asset amount",
+      "quote": {
+        "asset": "ETH",
+        "buy": "1980000000000000000000",
+        "sell": "2020000000000000000000",
+        "min": "1000000000000000",
+        "maxBuy": "100000000000000000",
+        "maxSell": "50000000000000000",
+        "sponsored": true
+      },
+      "direction": "eth->qrl",
+      "payout": "self",
+      "fromAmount": "0",
+      "toAmount": "1",
+      "fits": false
+    },
+    {
+      "name": "sponsored payout against a sponsoring quote",
+      "quote": {
+        "asset": "ETH",
+        "buy": "1980000000000000000000",
+        "sell": "2020000000000000000000",
+        "min": "1000000000000000",
+        "maxBuy": "100000000000000000",
+        "maxSell": "50000000000000000",
+        "sponsored": true
+      },
+      "direction": "eth->qrl",
+      "payout": "sponsored",
+      "fromAmount": "10000000000000000",
+      "toAmount": "20200000000000000000",
+      "fits": true
+    },
+    {
+      "name": "sponsored payout against a quote that does not sponsor",
+      "quote": {
+        "asset": "ETH",
+        "buy": "1980000000000000000000",
+        "sell": "2020000000000000000000",
+        "min": "1000000000000000",
+        "maxBuy": "100000000000000000",
+        "maxSell": "50000000000000000",
+        "sponsored": false
+      },
+      "direction": "eth->qrl",
+      "payout": "sponsored",
+      "fromAmount": "10000000000000000",
+      "toAmount": "20200000000000000000",
+      "fits": false
+    },
+    {
+      "name": "self payout against a quote that does not sponsor",
+      "quote": {
+        "asset": "ETH",
+        "buy": "1980000000000000000000",
+        "sell": "2020000000000000000000",
+        "min": "1000000000000000",
+        "maxBuy": "100000000000000000",
+        "maxSell": "50000000000000000",
+        "sponsored": false
+      },
+      "direction": "eth->qrl",
+      "payout": "self",
+      "fromAmount": "10000000000000000",
+      "toAmount": "20200000000000000000",
+      "fits": true
+    },
+    {
+      "name": "QRL under the protocol minimum",
+      "quote": {
+        "asset": "ETH",
+        "buy": "1980000000000000000000",
+        "sell": "2020000000000000000000",
+        "min": "1000000000000000",
+        "maxBuy": "100000000000000000",
+        "maxSell": "50000000000000000",
+        "sponsored": true
+      },
+      "direction": "eth->qrl",
+      "payout": "self",
+      "fromAmount": "10000000000000000",
+      "toAmount": "999999999999999",
+      "fits": false
+    },
+    {
+      "name": "QRL over the protocol maximum",
+      "quote": {
+        "asset": "ETH",
+        "buy": "1980000000000000000000",
+        "sell": "2020000000000000000000",
+        "min": "1000000000000000",
+        "maxBuy": "100000000000000000",
+        "maxSell": "50000000000000000",
+        "sponsored": true
+      },
+      "direction": "eth->qrl",
+      "payout": "self",
+      "fromAmount": "10000000000000000",
+      "toAmount": "1000000000000000000000001",
+      "fits": false
+    }
+  ]
+}

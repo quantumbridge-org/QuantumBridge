@@ -1,0 +1,46 @@
+groups:
+  - name: quantumbridge
+    rules:
+      - alert: QuantumBridgeTelemetryUnavailable
+        expr: absent(up{job="quantumbridge"}) or up{job="quantumbridge"} == 0 or qb_telemetry_ready == 0 or qb_service_up == 0 or qb_rpc_up != qb_rpc_up
+        for: 2m
+        labels: {severity: warning}
+        annotations: {summary: "QuantumBridge health or settlement evidence is unavailable"}
+      - alert: QuantumBridgeRpcDown
+        expr: qb_rpc_up == 0
+        for: 1m
+        labels: {severity: critical}
+        annotations: {summary: "Settlement RPC probe is failing"}
+      - alert: QuantumBridgeFinalityStalled
+        expr: qb_finality_age_seconds{chain="eth"} > 1500 or qb_finality_age_seconds{chain="qrl"} > 1200
+        for: 1m
+        labels: {severity: critical}
+        annotations: {summary: "Finalized checkpoint is too old"}
+      - alert: QuantumBridgeFinalityConflict
+        expr: qb_finality_conflicts_total > 0
+        labels: {severity: critical}
+        annotations: {summary: "Finality conflict observed"}
+      - alert: QuantumBridgeStalePrice
+        expr: qb_price_age_seconds > 1800 or qb_price_age_seconds != qb_price_age_seconds
+        for: 2m
+        labels: {severity: warning}
+        annotations: {summary: "Maker price is stale or unobserved"}
+      - alert: QuantumBridgeSecretExposureUrgent
+        expr: qb_secret_exposure_pending > 0 and on() (qb_min_claim_margin_seconds < 1800 or qb_min_claim_margin_seconds != qb_min_claim_margin_seconds)
+        labels: {severity: critical}
+        annotations: {summary: "Open secret exposure needs settlement reconciliation"}
+      - alert: QuantumBridgeStrandedCredit
+        expr: qb_stranded_credits > 0
+        for: 1m
+        labels: {severity: warning}
+        annotations: {summary: "Maker has stranded payout credits"}
+      - alert: QuantumBridgeLowGas
+        expr: qb_gas_reserve_ok == 0
+        for: 1m
+        labels: {severity: warning}
+        annotations: {summary: "Operating gas is below reserve"}
+      - alert: QuantumBridgeBackupStale
+        expr: qb_backup_age_seconds > 86400 or qb_backup_age_seconds != qb_backup_age_seconds
+        for: 5m
+        labels: {severity: critical}
+        annotations: {summary: "Verified backup is stale or missing"}

@@ -1,0 +1,138 @@
+{
+  "hubChainId": "11155111",
+  "htlc": {
+    "eth": "0x3f49aCa1F65b3d31271016396Df450CFa816418D",
+    "qrl": "QbD9689e8B11fFB1c41Fa621B0Dd277a29f0676C915b526A1D15240D03862e4aFBEDD19Ca511FCACF2185130bEde180bD152448a1A217d2aB0e14fA92324cBdB9"
+  },
+  "qrlChainId": "32382",
+  "qrlGenesisHash": "0x880e3f8219e3973925460db9301c8a7c5a749ba112bf53d2cf147753d9a95aab5b9daea6da1e87e9d55ec622db2e98bf71b6728e1b8a65585d7a59b93785b1e7",
+  "hubTokens": {
+    "ETH": "native",
+    "USDC": "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238"
+  },
+  "externalRoutingEnabled": false,
+  "externalChains": [
+    {
+      "id": "84532",
+      "name": "Base Sepolia",
+      "family": "evm",
+      "available": false,
+      "tokens": ["0x036CbD53842c5426634e7929541eC2318f3dCF7e"],
+      "contracts": ["0x8fe6b999dc680ccfdd5bf7eb0974218be2542daa"],
+      "liquidity": {
+        "min": "1000000",
+        "max": "100000000"
+      },
+      "cctpDomain": 6
+    },
+    {
+      "id": "421614",
+      "name": "Arbitrum Sepolia",
+      "family": "evm",
+      "available": false,
+      "tokens": ["0x75faf114eafb1BDbe2F0316DF893fd58CE46AA4d"],
+      "contracts": ["0x8fe6b999dc680ccfdd5bf7eb0974218be2542daa"],
+      "liquidity": {
+        "min": "1000000",
+        "max": "100000000"
+      },
+      "cctpDomain": 3
+    },
+    {
+      "id": "80002",
+      "name": "Polygon Amoy",
+      "family": "evm",
+      "available": false,
+      "tokens": ["0x41E94Eb019C0762f9Bfcf9Fb1E58725BfB0e7582"],
+      "contracts": ["0x8fe6b999dc680ccfdd5bf7eb0974218be2542daa"],
+      "liquidity": {
+        "min": "1000000",
+        "max": "100000000"
+      },
+      "cctpDomain": 7
+    },
+    {
+      "id": "11155420",
+      "name": "Optimism Sepolia",
+      "family": "evm",
+      "available": false,
+      "tokens": ["0x5fd84259d66Cd46123540766Be93DFE6D43130D7"],
+      "contracts": ["0x8fe6b999dc680ccfdd5bf7eb0974218be2542daa"],
+      "liquidity": {
+        "min": "1000000",
+        "max": "100000000"
+      },
+      "cctpDomain": 2
+    },
+    {
+      "id": "43113",
+      "name": "Avalanche Fuji",
+      "family": "evm",
+      "available": false,
+      "tokens": ["0x5425890298aed601595a70AB815c96711a31Bc65"],
+      "contracts": ["0x8fe6b999dc680ccfdd5bf7eb0974218be2542daa"],
+      "liquidity": {
+        "min": "1000000",
+        "max": "100000000"
+      },
+      "cctpDomain": 1
+    },
+    {
+      "id": "solana-devnet",
+      "name": "Solana Devnet",
+      "family": "solana",
+      "available": false,
+      "tokens": ["4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU"],
+      "contracts": ["CCTPV2vPZJS2u2BBsUoscuikbYjnpFmbFsvVuJdgUMQe"],
+      "liquidity": {
+        "min": "1000000",
+        "max": "100000000"
+      },
+      "cctpDomain": 5
+    },
+    {
+      "id": "sui-testnet",
+      "name": "Sui Testnet",
+      "family": "sui",
+      "available": false,
+      "tokens": [
+        "0xa1ec7fc00a6f40db9693ad1415d0c193ad3906494428cf252621037bd7117e29::usdc::USDC"
+      ],
+      "contracts": [
+        "0x267d3c0cb776eace2840f27e4d33da9c6d952f9749403f1fe6579f4962ed3c64"
+      ],
+      "liquidity": {
+        "min": "1000000",
+        "max": "100000000"
+      },
+      "cctpDomain": 8
+    },
+    {
+      "id": "stellar-testnet",
+      "name": "Stellar Testnet",
+      "family": "stellar",
+      "available": false,
+      "tokens": [
+        "USDC-GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5"
+      ],
+      "contracts": ["CDNG7HXAPBWICI2E3AUBP3YZWZELJLYSB6F5CC7WLDTLTHVM74SLRTHP"],
+      "liquidity": {
+        "min": "10000000",
+        "max": "1000000000"
+      },
+      "cctpDomain": 27
+    }
+  ],
+  "approvedBridges": ["circle-cctp-v2", "mayan"],
+  "hubGenesisHash": "0x25a5cc106eea7138acab33231d7160d69cb777ee0c2c553fcddf5138993e6dd9",
+  "approvalTokens": [
+    "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238",
+    "0x027847Dc41C7a3198a28B9c7B27B5a0BC5bD23A0"
+  ],
+  "enabledAdapters": ["cctp", "mayan"],
+  "cctpHub": {
+    "domain": 0,
+    "tokenMessenger": "0x8fe6b999dc680ccfdd5bf7eb0974218be2542daa",
+    "messageTransmitter": "0xe737e5cebeeba77efe34d4aa090756590b1ce275"
+  }
+}

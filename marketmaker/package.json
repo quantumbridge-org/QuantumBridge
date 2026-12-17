@@ -1,0 +1,45 @@
+{
+  "name": "quantaswap-marketmaker",
+  "version": "0.5.0",
+  "private": true,
+  "description": "QuantaSwap market maker: always-online protocol-mode maker that keeps the order book stocked",
+  "license": "GPL-3.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22.22.0"
+  },
+  "scripts": {
+    "build": "tsc",
+    "init:keys": "npm run build && node dist/init-keys.js",
+    "start": "node dist/index.js",
+    "taker": "npm run build && node dist/taker-cli.js",
+    "test": "npm run build && node --test dist/*.test.js",
+    "credits": "npm run build && node dist/credits-cli.js",
+    "lint": "node ../scripts/lint-ratchet.mjs --check",
+    "typecheck": "tsc --noEmit -p tsconfig.eslint.json",
+    "format:check": "prettier --check \"src/**/*.{ts,tsx,mts,cts}\" \"*.json\" \"*.mjs\"",
+    "pretest": "npm run format:check && npm run lint && npm run typecheck",
+    "lint:ratchet": "node ../scripts/lint-ratchet.mjs --check",
+    "lint:ratchet:update": "node ../scripts/lint-ratchet.mjs"
+  },
+  "dependencies": {
+    "@noble/hashes": "2.2.0",
+    "@qrlwallet/connect": "5.0.0",
+    "@theqrl/mldsa87": "2.2.0",
+    "@theqrl/wallet.js": "6.3.0",
+    "@theqrl/web3": "6.0.0",
+    "ethers": "^6.13.4"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@types/node": "^22.20.1",
+    "eslint": "10.12.0",
+    "eslint-config-prettier": "10.1.8",
+    "prettier": "3.9.9",
+    "typescript": "~5.8.3",
+    "typescript-eslint": "8.71.1"
+  },
+  "overrides": {
+    "ws": "8.23.1"
+  }
+}

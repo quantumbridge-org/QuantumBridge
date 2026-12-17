@@ -1,0 +1,627 @@
+# QuantaSwap self-hosted LP kit
+
+This package runs the reference QuantaSwap protocol-mode market maker with
+operator-owned wallets and inventory. It uses the same public order-book and
+HTLC protocol as the browser maker. It does not grant an operator any protocol
+privilege, custody user funds, or share keys with another LP.
+
+It also ships the scripted taker (`npm run taker`), the other seat at the same
+protocol: it verifies maker orders locally, proposes signed fills, and settles
+swaps end to end without a browser. Full guide:
+[`../docs/TAKERS.md`](../docs/TAKERS.md); configuration reference:
+[`.env.taker.example`](.env.taker.example).
+
+**Testnet only.** QuantaSwap has not completed a real-value deployment review.
+Use only Sepolia ETH/tokens and QRL 2.0 test network funds until that milestone is
+explicitly closed in the project release notes.
+
+## Quote admission and retained proofs
+
+New quotes expire after five minutes by default (`MM_ORDER_LIFETIME_S`, integer
+180 through 1800 seconds). Existing signed records keep their original expiry.
+The maker durably accounts for each quote through the book's cancellation grace
+and for filled orders through their recovery retention horizon. A local budget
+of 60 retained records leaves headroom below the book's unchanged 64-record
+public, maker, and source limits. Fast price moves can temporarily thin quoted
+depth until retained records expire. Cancellation, claim, and refund handling
+continue throughout admission pressure.
+
+A fill needs at least 60 s of signed order life, so the ladder replaces a rung
+before its expiry. Once a rung has less than `MM_ORDER_REFRESH_LEAD_S` seconds
+plus one tick (`MM_TICK_MS`) of signed life left and no taker proposal is
+waiting, the maker publishes a signed cancellation for it, and the refill of
+the same tick reposts the level under its usual checks, as after a reprice. A
+proposal already on the book is served first, and a rung with a selected
+proposal or a fill is never replaced. The extra tick covers a tick that is
+skipped while the previous one still runs. The lead defaults to 90 and must be
+an integer from 60 plus one tick (75 at the default 15 s tick) through
+`MM_ORDER_LIFETIME_S` minus 60 minus one tick, so a take served two ticks after
+the last check still finds 60 s. A cancelled rung stays retained until its
+signed expiry plus the 300 s grace, and its replacement is one more retained
+record: at the defaults a listing holds up to four retained records at a time.
+The maker refuses to start when this turnover alone could fill the budget of
+60: the number of listings (both directions, `MM_ORDERS_PER_LEVEL` times the
+orders per direction of each asset) times
+`floor((lifetime + 300) / (lifetime - lead - tick + 1)) + 1` must stay at or
+below 60. Fills and reprices add records beyond that and wait on the budget as
+before.
+
+Rate limits and unavailable create responses use a shared bounded retry delay.
+Retries reuse the exact persisted order proof and capability. `/health` includes
+sanitized `quoteAdmission` state; upstream admission backoff reports degraded
+health, while a normal local retention wait is visible as `waiting-retention`.
+The ledger is part of the atomic state file and survives restarts and terminal
+order cleanup. Preserve it with the rest of the recovery state. Upgrading an
+existing state file cannot erase already retained book artifacts or shorten
+their signed validity. A saturated existing identity may need to wait for its
+previous proofs to expire.
+
+The maker reads existing version-1 state and writes version 2 with its admission
+ledger on the next normal save. Older binaries refuse version 2. Preserve a
+pre-upgrade backup and settle any newer swaps before a deliberate rollback;
+never strip the ledger or relabel recovery state to make a downgrade load.
+
+## What the kit provides
+
+- a multi-stage image built from a digest-pinned Node base and `npm ci` lockfile;
+- a non-root, read-only runtime with all Linux capabilities dropped;
+- independent ETH and QRL wallet generation without printing either secret;
+- read-only secret mounts, with no secrets baked into the image;
+- a persistent, deployment-bound state volume for swap recovery;
+- portable OrderV2 listings plus deterministic verification and selection of
+  short-lived taker FillIntentV2 proofs;
+- crash-safe persistence of the exact FillV2 or CancelV2 terminal proof before
+  publication, with no order reopening after either decision;
+- exact authentication of create, fill, cancel, and recovery responses before
+  funding or deleting state, plus a durable FillV2 acknowledgment and sticky
+  release observation;
+- an exclusive process lease bound to the state path, deployment fingerprint,
+  and operator accounts;
+- automatic collection of HTLCv3 payout credits, and a permissionless push of a
+  credited taker payout under the sponsor policy, both behind the same decision
+  core, persisted send markers and retry spacing as claim and refund;
+- a localhost-only health endpoint that reports progress without addresses,
+  balances, endpoint URLs, order ids, raw errors, or key material.
+
+The portable coordination layer changes no pricing, reserve, confirmation, or
+on-chain swap decision behavior. It replaces mirror-local accept tokens for new
+listings with independently verifiable ML-DSA-87 protocol messages.
+The headless kit publishes public signed orders only. It creates each raw maker
+capability before signing, commits its domain-separated SHA-256 digest inside
+OrderV2, and persists the raw capability with the proof before the first POST.
+An uncertain create can retry the exact request without minting a new order or
+losing administrative access. The ladder maker signs public orders only. The
+private, taker-restricted orders of the request mode below are the one other
+kind the kit signs.
+
+For raw maker token `m`, serialized as 64 lowercase hex characters without
+`0x`, the signed field is:
+
+```text
+makerTokenCommitment = sha256(
+  UTF8("QuantaSwap Maker capability V2\0") || m as 32 raw bytes
+)
+```
+
+The kit signs the public-order zero value for `shareTokenCommitment`. It writes
+the complete `{order, auth, makerToken}` create envelope to mode-0600 state
+before transport. An exact retry receives the existing authenticated OrderV2
+and the same raw maker token it supplied again. The mirror keeps only the signed
+commitment. The raw token never enters federation or kit logs.
+
+## HTLCv3 payout credits
+
+The deployment this kit settles against is HTLCv3 (issue #47). A settlement
+whose delivery cannot go through stays terminal and leaves the amount as a
+credit owned by the payee, so `Claimed` no longer means the recipient holds the
+funds. What that changes for an operator:
+
+- **Nothing to run by hand.** Every tick reads `creditOf` for the maker on the
+  leg that pays it and for the taker on the leg it funded. Its own credit is
+  withdrawn to its own address; a credited taker payout is pushed to the taker
+  with `pushCredit`, which takes no destination and can pay nobody else. An
+  order is never retired while a credit it is responsible for is outstanding,
+  and a credit read that failed is not treated as a zero balance.
+- **`MM_SPONSOR_CLAIMS` covers the credit path too.** With sponsorship off, the
+  maker collects only its own credits and leaves the taker's to the taker.
+- **Every settlement carries the published gas buffer**
+  (`estimateGas + 250000`, from `deliveryGasPolicy()`), because a bare estimate
+  lands on the cheaper credit path and defers a payout that would have gone
+  through. The daemon reads that policy on both legs at startup and refuses to
+  run against a contract publishing anything else, which also means a
+  configuration pointing at the wrong HTLC generation fails at boot.
+- **A token can still immobilise its own credit.** A gas-burning or
+  permanently blocking token leaves the credit conserved and accounted but
+  undeliverable. See `docs/audit/HTLCV3_SCOPE.md` A16.
+
+### Moving this maker to a new HTLC deployment
+
+The state file records which deployment its records settle on, and the daemon
+refuses to start against one from another deployment, empty or not. The
+procedure, in order:
+
+1. `MM_DRAIN=true` and restart. Wait for `managedOrders` to read 0 and
+   `strandedCredits` to read 0 in the health snapshot. A parked credit is a
+   payout the maker gave up moving: collect it under the current configuration
+   first, because the new profile will not see that record.
+2. Stop the maker.
+3. Move the state file aside, or point `MM_STATE_FILE` at a new path. Keep the
+   old file: it is the recovery material if something turns out unfinished.
+4. Deploy the new profile and start. The boot check reads
+   `deliveryGasPolicy()` on both legs and refuses to run against a contract
+   that publishes anything else, so a clean boot confirms the addresses.
+
+Existing locks always settle on their original contracts. Nothing migrates.
+
+### Clearing a parked payout credit
+
+A credit the contract has refused five times, over at least a day, is parked:
+the maker stops trying, the order retires so it stops holding a listing slot,
+and the entry is written into the state file, where it outlives that order. Both
+kinds are listed by name in the log at every start and re-read once an hour with
+no sends. The two kinds are not the same problem:
+
+| Owner | What it is | Health field | Gates a drain |
+|---|---|---|---|
+| `maker` | this maker's own payout | `strandedCredits` | yes |
+| `counterparty` | a courtesy push to a taker's address that refused the payout | `parkedCounterpartyCredits` | no |
+
+**A maker-owned credit is collected.** Read the log line: it names the order,
+the leg, the amount at parking time and when it was parked. Then move the
+balance from the credited account with `withdrawAll(token, to)`, choosing any
+destination that can be paid. Within the hour the entry drops itself, because
+its balance reads zero, and `strandedCredits` falls with it. Nothing else has to
+be edited.
+
+**A counterparty-owned credit may never clear.** `pushCredit` can only ever pay
+the address that owns the credit, so if that address cannot receive, no action by
+this maker or by its operator moves it. The taker can still collect it
+themselves at any time. It is reported and it never gates a drain; dismiss it
+when you want it to stop being reported:
+
+```bash
+# with the maker stopped: this takes the same exclusive state lease
+npm run credits -- list
+npm run credits -- dismiss <key from the list>
+```
+
+`dismiss` refuses a maker-owned credit, because forgetting that one would erase
+the only local record of where this maker's own money is. It prints exactly what
+it removed, and the funds stay in the HTLC ledger for their owner.
+
+A parked credit is conserved the whole time. It is off the maker's hands, and it
+is not lost.
+
+## QRL network compatibility gate
+
+The QRL 2.0 test network uses chain ID `3151910`, 64-byte Q-prefixed addresses,
+64-byte Keccak-512 block and transaction hashes, and `@theqrl/web3` 6.0.0. Its
+exact block 0 hash and the HTLC addresses are pinned in
+`config/protocol-v2.json`. RPC reads and signing verify the network identity.
+Balances from the previous test network do not carry over: fund the maker's
+addresses on chain 3151910 with testnet inventory.
+
+Portable V2 uses canonical, deployment-bound message bytes through SDK 5 message
+signing. Legacy V1 proofs and deployment-bound recovery state are rejected.
+Drain an old maker and preserve its original recovery environment before starting
+with fresh state. Existing locks must settle on their original contracts.
+If your environment pins `MM_ETH_HTLC` / `MM_QRL_HTLC`, point them at the new
+contracts (or remove them) before starting the new profile; a pin naming another
+contract stops the daemon at boot.
+Build the container from the repository root context through the provided Compose
+file; both Node packages require the sibling `config/protocol-v2.json` at runtime.
+
+## Prerequisites
+
+- Docker Engine with Compose 2.24 or newer;
+- Node.js 22.22 or newer for the one-time key bootstrap;
+- reachable order-book, Ethereum RPC, and QRL RPC endpoints;
+- independent testnet capital for both legs and gas (see "Funding" below);
+- for release verification: cosign 3.0 or newer and GitHub CLI 2.49 or newer.
+
+Use RPC endpoints you trust. Claim simulation necessarily discloses a preimage
+to the configured RPC immediately before broadcast. The order book remains a
+coordination service and must never be trusted as proof of on-chain state.
+
+### Funding
+
+With the defaults (ETH pair only, two rungs per direction, 0.02 ETH rung-0
+size, rung n sized n+1 times), quoting the full ladder in both directions needs
+about 0.11 Sepolia ETH (0.06 listed plus the 0.05 gas reserve) and the QRL
+value of 0.06 ETH plus the 5 QRL reserve (roughly 60 QRL at 900 QRL/ETH, the
+December 2026 rate). A
+smaller trial profile such as `MM_ORDERS_PER_DIRECTION=1` with
+`MM_ETH_ORDER_WEI=5000000000000000` (0.005 ETH) needs about 0.055 ETH and
+10 QRL. The maker logs one line per pair and direction when inventory or gas
+keeps a rung unlisted, and another when quoting resumes.
+
+Testnet sources: QRL from the [ShorScan faucet](https://shorscan.com/faucet)
+(100 QRL per address per 24 hours; at the December 2026 rate one claim covers
+the default ladder), Sepolia ETH from any public
+Sepolia faucet, and Sepolia USDC from [faucet.circle.com](https://faucet.circle.com).
+
+## Verified image releases
+
+Maintainers publish `linux/amd64` and `linux/arm64` images to
+`ghcr.io/digitalguards/quantaswap-marketmaker` from exact
+`marketmaker-vMAJOR.MINOR.PATCH` tags. The tag must match the version in
+`package.json`, and its commit must already be reachable from `dev`. The release
+workflow reruns the locked tests and dependency audit before publishing. It
+attaches an SBOM and maximum-mode build provenance, creates a GitHub artifact
+attestation, and signs the immutable image digest with Sigstore keyless signing.
+
+Each release tag `marketmaker-vX.Y.Z` is also published as the image tag
+`X.Y.Z`. Resolve it to a digest once, then verify that digest against the exact
+release tag you chose. Pinning the full tag identity rejects a validly signed
+older release presented under a newer name. Releases are signed with cosign 3
+and carry OCI 1.1 referrer bundles: cosign 2.x reports `no signatures found`,
+and `gh attestation` needs GitHub CLI 2.49 or newer.
+
+```bash
+release=0.5.0
+image=ghcr.io/digitalguards/quantaswap-marketmaker
+identity="https://github.com/DigitalGuards/QuantaSwap/.github/workflows/marketmaker-release.yml@refs/tags/marketmaker-v${release}"
+issuer=https://token.actions.githubusercontent.com
+docker pull "$image:$release"
+digest=$(docker image inspect "$image:$release" \
+  --format '{{index .RepoDigests 0}}' | cut -d@ -f2)
+cosign verify --certificate-identity "$identity" \
+  --certificate-oidc-issuer "$issuer" "$image@$digest" >/dev/null
+gh attestation verify "oci://$image@$digest" --repo DigitalGuards/QuantaSwap
+echo "$image@$digest"
+```
+
+Use the printed `ghcr.io/digitalguards/quantaswap-marketmaker@sha256:<digest>`
+reference wherever this guide asks for the digest.
+
+The local Compose file builds from source by default. After reviewing the
+release digest, signature identity, attestation, SBOM, and migration notes,
+run the published image with the release overlay, which drops the local build:
+
+```bash
+LP_IMAGE=ghcr.io/digitalguards/quantaswap-marketmaker@sha256:<digest> \
+  docker compose -f compose.yaml -f compose.release.yaml up -d
+```
+
+### Compose variables
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `LP_IMAGE` | (required by `compose.release.yaml`) | Verified release image, pinned by digest |
+| `LP_KIT_VERSION` | `local` | Tag for a locally built image |
+| `LP_COMPOSE_PROJECT` | `quantaswap-lp` | Compose project name; set per instance |
+| `LP_STATE_VOLUME` | `quantaswap-lp-state` | Named volume holding recovery state; one per instance |
+| `LP_HEALTH_PORT` | `8092` | Host loopback port for `/health` |
+
+## First boot
+
+Run these commands from `marketmaker/` at a reviewed release tag or commit:
+
+```bash
+npm ci
+npm run init:keys -- ./secrets
+cp .env.example .env
+```
+
+The initializer prints the two public funding addresses and writes only these
+untracked files:
+
+- `secrets/eth-private-key`, mode `0600`;
+- `secrets/qrl-hexseed`, mode `0600`.
+
+It refuses to overwrite either file. Back them up before funding the addresses.
+A QRL seed written by hand, in the file or in `MM_QRL_HEXSEED`, may use the bare
+102-digit hex or a `0x` or `0X` prefix; the maker signs with the lowercase `0x`
+spelling that `@theqrl/web3` requires.
+Edit `.env` and review every endpoint, chain id, HTLC address, asset, reserve,
+order size, price source, and timeout. The example points to the current public
+testnet services, but an independent operator should use RPC infrastructure it
+controls or independently trusts. `MM_ORDERBOOK_URL` defaults to the public
+book at `https://quantaswap.io/api`; for a dry run, point it at the staging book
+`https://dev.quantaswap.io/api` first.
+
+Fund the printed addresses with testnet inventory and gas, then start:
+
+```bash
+docker compose build --pull
+docker compose up -d
+docker compose ps
+curl --fail http://127.0.0.1:8092/health
+docker compose logs --tail=100 marketmaker
+```
+
+The endpoint returns `503` while starting or degraded and `200` after chain-id
+verification and a clean completed tick. Docker marks the container unhealthy
+after repeated failed checks, but Compose does not restart it merely for being
+unhealthy. Inspect the logs and recovery state before intervening.
+
+### Single active process
+
+Run one active process for each state volume and wallet pair. The maker creates
+a mode-0600 `state.json.lock` lease before it reads recovery state. It records
+the deployment and account identity digest, Linux boot id, PID, process start
+time, PID namespace, and a random lease id. A live holder makes a second process
+fail closed; a stale main lease from a crash or reboot is atomically replaced
+while a separate recovery guard is held. A recovery guard whose creator is
+provably gone is taken over the same way, so a kill during acquisition cannot
+block every later start. Shutdown removes only the lease id it acquired, so it
+cannot delete a newer holder's file. Use distinct volumes and keys for
+distinct LP instances.
+
+A holder in another PID namespace, which is what a second container on the same
+state volume looks like, is judged by the lease heartbeat alone. Its PID and
+process start time carry no meaning outside its own namespace. The running maker
+refreshes the lease file's timestamp every 10 s, and every observer treats the
+lease as live for 90 s after the last refresh. That gives three properties:
+
+- a second container on one state volume fails closed while the first one runs,
+  with a refusal that names the situation;
+- after a container crashes, is killed, or the host reboots, its replacement
+  waits for the heartbeat to expire and then takes the lease over
+  automatically. Startup refuses during that window, so keep a restart policy on
+  the container or supervisor. With Compose `restart: unless-stopped`, the
+  restart backoff adds to the 90 s heartbeat lifetime, so unattended recovery
+  takes up to roughly two minutes;
+- a maker that loses the lease refuses every further state write, logs which
+  case occurred, and exits non-zero so its supervisor restarts it. It also stops
+  writing when a beat cannot read or stamp the lease file for long enough that a
+  peer would see its heartbeat expire. A single unreadable moment only defers
+  the one write it blocked, and the next tick retries it.
+
+One consequence of exiting on a lock file that stayed unreadable: shutdown
+cannot prove the file is still its own, so it leaves the file in place. The
+restart then waits out the 90 s heartbeat lifetime before it can take the lease
+over. Fix the underlying storage problem, or remove the file by hand after
+confirming no maker runs on that volume.
+
+This covers containers on **one host**, which share a clock and a kernel boot id.
+A state volume shared between machines is not supported: the heartbeat comparison
+is only as good as the two clocks agreeing, and no part of this design
+coordinates across hosts. Give each machine its own volume and keys.
+
+A lease record written before this change carries no PID namespace and keeps the
+original PID-based semantics, which is correct for a single-host deployment.
+Restart such a maker once so it writes the current record format.
+
+**Recovery guards.** `state.json.lock.recovery` exists for milliseconds while a
+starter replaces a stale lease. A hard kill in that window leaves it behind, and
+the next start takes it over by itself once its creator is provably gone. Two
+thresholds decide that, because only one of the two cases can read a process id:
+a guard from this host and PID namespace is judged by its creator's process id
+and a dead creator is taken over at once, and a guard from another PID namespace,
+which is another container, is judged by its age with a 10 minute threshold. A
+guard covers a handful of file operations and is never refreshed, so no live
+starter produces one that old. Startup refuses with
+`state lease ... remained contended` only while a guard keeps looking live, which
+means a genuinely running starter, a guard from another container younger than 10
+minutes, or a half-written guard record. Confirm no market maker process runs on
+that state volume (`docker compose ps`, and check any other supervisor sharing
+the volume), then remove `state.json.lock.recovery` by hand, leave
+`state.json.lock` in place, and start the maker again. Orphaned
+`state.json.lock.next.*` staging files are swept automatically once they are
+older than the heartbeat lifetime.
+
+**Accepted residual: a guard taken over twice.** Installing a taken-over lease is
+a rename followed by a read that confirms the record, and those are two
+operations. POSIX offers no compare-and-delete on a file, and `flock` needs a
+native addon this kit deliberately does not carry, so the confirming read narrows
+this window without closing it. Two starters in different containers can
+therefore both return from acquisition if, and only if, one of them stalls inside
+the guard window for longer than the 10 minute guard threshold and the other
+interleaves its own rename and confirmation exactly inside that stall. The
+consequence is bounded: every state write verifies ownership again, and each
+holder refreshes a heartbeat the other reads, so the loser exits non-zero at or
+before its first write and the winner keeps the state. The 10 minute threshold
+puts the precondition at the level of a machine fault, far past ordinary
+scheduling latency.
+
+## State and recovery
+
+The named volume `quantaswap-lp-state` contains `state.json`. That file can hold
+live origin capability preimages, unrevealed swap preimages, selected taker
+proofs, and the exact maker-signed OrderV2, FillV2, or CancelV2 artifacts needed
+for safe retry. Treat it as a secret. Every record is bound to both chain ids
+and both HTLC addresses. Protocol proofs are cryptographically reverified during
+hydration, and a mismatch is refused without modifying the file.
+If an atomic state rename succeeds and the following directory sync fails, the
+state object becomes permanently poisoned and the process exits. This prevents
+the running process from rolling memory back after the new file may have become
+durable.
+
+Order-book responses are also authenticated against this state. The maker
+requires the exact OrderV2, selected FillIntentV2, FillV2 or CancelV2, semantic
+digests, expected terminal status, and no equivocation evidence. A malformed or
+contradictory success response blocks funding and leaves recovery state intact.
+
+For portable fills, the kit persists `fillAcknowledged` only after authenticating
+the exact locking response. The state write completes before the live decision
+object changes, and its first on-chain lock requires that acknowledgment. An
+unacknowledged local FillV2 proof does not grant funding authority. An
+authenticated release observation is persisted as a sticky fact and
+permanently blocks a new or repeated lock for that fill.
+
+If the book becomes unavailable, the kit proceeds with chain settlement only
+after a durable fill acknowledgment, a persisted lock attempt, or observed
+exposure on either HTLC leg. Claim and refund remain driven by verified chain
+state. Once a lock send has been attempted, the record is never automatically
+abandoned because the current read says `None` or a timeout passed. A release
+after possible exposure prevents re-locking while preserving claim and refund
+recovery.
+
+Never delete the volume, replace `state.json`, regenerate wallets, or change the
+chain/HTLC identity while an order may be open, locked, claimable, or refundable.
+To update the image safely:
+
+1. set `MM_DRAIN=true` in `.env` and apply it with `docker compose up -d`;
+2. keep the service online until `/health` reports `"draining":true` and
+   `"managedOrders":0`; this cancels unfunded listings while continuing every
+   accepted or locking swap through settlement or refund;
+3. stop the service with `docker compose stop marketmaker`;
+4. back up the wallet secret files and the state volume to encrypted storage;
+5. build the reviewed new tag, run its tests, and start it with the same secrets,
+   state volume, and deployment identity;
+6. confirm `/health`, logs, balances, and open orders, then set `MM_DRAIN=false`
+   when the operator deliberately wants to quote again.
+
+For a state snapshot while stopped:
+
+```bash
+mkdir -p ./backups
+docker compose cp marketmaker:/var/lib/quantaswap-marketmaker/state.json ./backups/state.json
+```
+
+Encrypt that snapshot and `secrets/` to your own GPG recipient in a private
+backup location. Do not commit the encrypted artifacts to this source repository
+unless repository access, key rotation, retention, and recovery have been
+deliberately designed for that purpose. Test a restore with testnet-only funds
+before relying on the backup.
+
+## Request mode (made-to-size swaps)
+
+`MM_REQUEST_MODE=true` turns an instance into a request maker. It posts no
+ladder. Each tick it signs a quote per asset (its price on both sides and live
+size limits, valid for 90 seconds) and posts it to the order book. A page that
+lists this instance's QRL account among its trusted quote signers turns one
+typed amount into a request. Every 3 seconds the maker reads the requests
+addressed to it, runs each through the pure policy in `src/request-policy.ts`,
+and for an accepted one signs a private order that carries exactly the amounts
+of the request and names the requester's two accounts. From there the order runs
+through the same lifecycle as a ladder order: fill, lock, depth-verified claim,
+sponsored payout, refund. Every irreversible action still flows through
+`decide()`; request mode adds no way to move funds.
+
+What the policy checks before it signs (each refusal has its own reason code,
+which the log and the health endpoint report, with no account or order id):
+
+- the request's quote is one this process published, unexpired or expired less
+  than 30 seconds ago, and the amounts fit that quote's price and limits;
+- swaps in flight and unanswered orders are under their caps, the hour and day
+  budgets hold, the retained rows are under the bound;
+- inventory above the floors covers the order and the fee reserves are intact;
+- the requester's pay balance covers what it pays and a fee balance is left (a
+  failed read means no order);
+- the requester's QRL account is outside the cooldown list and has no swap in
+  flight with this maker;
+- a sponsored payout is answered only with sponsoring on and the fee reserve
+  covering lock, collect and push.
+
+Safety properties:
+
+- **One body per id.** The order id derives from the request, so a request
+  whose id is stored or still retained is never answered again. The signed order
+  and both capabilities reach the state file before the first publish, and a
+  restart republishes the same bytes.
+- **Fill gate.** A proposal is selected only while swaps in flight are under
+  `MM_REQUEST_MAX_INFLIGHT`, the order has at least 300 seconds left, and the
+  fill keeps the hour and day budgets. Otherwise the order is cancelled with a
+  signed cancel. The gate runs before the selection is written, so a declined
+  proposal leaves nothing selected. Funds move only after a fill, so idle
+  capital never exceeds the per-order maximum times the in-flight cap, whatever
+  the number of unanswered orders.
+- **Only the named takers.** A proposal is selected only if its Ethereum and QRL
+  accounts are exactly the two the order names.
+- **Sponsor marker.** Whether the maker sends the taker's payout is decided when
+  the order is signed and stored with it. The settlement steps honour the
+  marker even if `MM_SPONSOR_CLAIMS` changes later.
+- **Cooldown.** A taker whose proposal was filled and who never locked their
+  leg is refused for a while: for `MM_REQUEST_COOLDOWN_S` (default 24 hours)
+  when the maker locked and the taker's window passed, and for
+  `MM_REQUEST_EARLY_RELEASE_COOLDOWN_S` (default 10 minutes) when the taker
+  released the take before the maker locked. Such an early release also gives
+  back the fill's place in the hour and day budgets. A fill whose response window ran out with no lock of the maker and no
+  release writes no cooldown. The list is persisted and bounded.
+- **Budgets survive restarts.** Each fill is recorded in the same write as its
+  proof, and the log outlives the order.
+- **Own key and state.** Run it with its own key pair and wallet. A state file
+  written by a request maker refuses to open under a ladder maker and the other
+  way round, and the settings refuse to start without a state path of their own.
+  The loader cannot see which keys another instance uses, so that stays the
+  operator's rule.
+- **Older book.** A book that answers 404 on the quote and request routes gets
+  one log line per ten minutes while the maker idles.
+
+Request orders are not repriced: their terms are the request's. Every setting is
+documented in `.env.example`, among them the per-asset limits for ETH, USDC and
+tUSDT (`MM_REQUEST_<ASSET>_MIN`, `_MAX`, `_HOUR_BUDGET`, `_FLOOR`; tUSDT shares
+the USDC defaults but has no price feed, so it cannot be listed in `MM_ASSETS`
+and its settings have no effect). Request settings take positive whole numbers.
+The fill gate also declines a proposal from an account that already has a swap
+in flight with this maker, and the cooldown for a release counts only a release
+seen before the fill's response window ended.
+
+## Operator independence
+
+Each LP should use its own keys, host, RPC trust choices, capital, policy, logs,
+monitoring, and encrypted backups. Sharing this image is useful. Sharing the
+original operator's `.env`, state volume, wallet files, server access, or market
+making account is not decentralization.
+
+## Scripted taker
+
+The taker entry point is `dist/taker-cli.js` (`npm run taker -- <command>`),
+with `list`, `quote`, `take`, `resume`, `status`, `withdraw` and `release`. It reuses this
+package's chain senders, ML-DSA-87 signing, protocol verification and process
+lease, and keeps its own `TAKER_*` configuration, key files and state file, so
+a taker and a maker never share a state path or a lease.
+
+- `list`, `quote` and `status` are read-only and take no state lease, so
+  `status` works while a take is running; `list` and `quote` need no keys.
+- `take` refuses to fund unless the maker escrow verifies at the configured
+  confirmation depth on every field, its timeout outlives the taker's deadline
+  by the configured claim margin, and an authenticated FillV2 acknowledgment is
+  already durable.
+- Recovery material, including the walk-away release secret, is persisted
+  before each network send, so `resume` continues an interrupted swap without
+  repeating a transaction. `resume` drives every unsettled take to an outcome,
+  with `--once` for a single cron-style pass. An escrow already claimed by a
+  sponsoring maker counts as a completed payout when it paid the agreed
+  recipient.
+- A transient failure is logged and retried after the poll interval; only a
+  long run of consecutive failures stops a command, leaving the record for a
+  supervised `resume`, which reports an unfinished take with its own status
+  code and works through takes by nearest deadline first. Settled takes stay
+  in a local history that `status` prints, with outcomes and transaction
+  hashes and no secrets.
+- `status` also lists any deferred payout the contract holds for this taker or
+  for the maker, and `withdraw` moves it: our own credit to `--to` or to our own
+  address, a credit owed to the maker to the maker itself. `resume` collects our
+  own credits without being asked.
+- `--dry-run` prints the action each step would take and sends, signs and
+  writes nothing.
+
+The published image carries the taker as a second command in the same image,
+so `docker run ... node dist/taker-cli.js list` needs no separate build or
+release. Configuration, funding and the safety flags are documented in
+[`../docs/TAKERS.md`](../docs/TAKERS.md).
+
+The complete policy and endpoint reference is in [`.env.example`](.env.example)
+for the maker and [`.env.taker.example`](.env.taker.example) for the taker.
+Protocol invariants and API details live in
+[`../docs/LIQUIDITY_PROVIDERS.md`](../docs/LIQUIDITY_PROVIDERS.md),
+[`../docs/TAKERS.md`](../docs/TAKERS.md) and
+[`../docs/ORDERBOOK_API.md`](../docs/ORDERBOOK_API.md).
+
+### QuantumBridge pricing and platform fee
+
+Set `PLATFORM_FEE_BPS=100` for a 1% platform fee. It defaults to zero.
+`MAKER_SPREAD_BPS` is optional and otherwise uses the existing ladder or
+request-mode spread. `GAS_BUFFER_BPS` and `RISK_BUFFER_BPS` default to zero.
+The latter caps the volatility surcharge from recent consecutive observations.
+`MAX_PRICE_DIVERGENCE_BPS` defaults to 500 and compares fresh independent
+cross-rates when available. Explicit static pricing uses no external sources.
+Missing or stale prices, a divergence above the configured bound, or
+unhealthy chain finality stop new market-maker commitments.
+
+`MAX_INVENTORY_SKEW_BPS` controls the additional spread on a depleted side
+(default zero). `INVENTORY_TARGET_ORDERS` sets the target as a multiple of the
+order size (default three). A side cannot fund an order from operational
+reserves or funds already committed to another swap. In-flight sends remain
+reserved until finalized escrow is observed. The same leased state file
+persists pending commitments across restarts.
+
+Fee amounts are the incremental difference attributable to the platform
+spread, in QRL wei. On asks this is extra QRL received, and on bids it is QRL
+retained. The maker records this difference once per successfully finalized
+swap under `accruedFees` in the state file. The ledger is denominated by
+pair asset and swap identifier for reconciliation. Settlement and accounting
+share the quoted amounts. No separate treasury transfer is performed.

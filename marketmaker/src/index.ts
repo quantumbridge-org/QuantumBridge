@@ -1,0 +1,394 @@
+import { readFinalized } from "../../config/finality-policy.mjs";
+// QuantaSwap market maker. An always-online protocol-mode maker: keeps a
+// target number of open orders listed per direction, and when one is
+// taken it runs the maker side of the swap end-to-end: announce hashlock,
+// lock the initiator leg, verify the taker's lock at confirmation depth,
+// claim it (revealing the secret), refund on abandonment, repost.
+//
+// It is a bot driving the same public protocol as any browser maker: the
+// order book stays coordination-only and every irreversible action is
+// gated on chain state, exactly like frontend/src/lib/swapMachine.ts.
+
+import type { Server } from "node:http";
+import { assetInfo } from "./assets.js";
+import { loadConfig, stateModeFor, type Config } from "./config.js";
+import { EthLeg, QrlLeg } from "./chains.js";
+import {
+  assertPortableDeployment,
+  assertRuntimeChainIds,
+  makeDeploymentIdentity,
+} from "./deployment.js";
+import {
+  assertDeliveryGasPolicy,
+  erc20BalanceOf,
+  finalityForLeg,
+  getChainId,
+  rpc,
+  type LegKey,
+  type LegRpc,
+} from "./htlc.js";
+import { OrderBookClient } from "./orderbook.js";
+import {
+  PriceFeed,
+  biconomySource,
+  coingeckoSource,
+  coinpaprikaSource,
+  mexcSource,
+} from "./price.js";
+import { ProtocolSigner } from "./protocol-signing.js";
+import {
+  StateFile,
+  StateFilePoisonedError,
+  StateLeaseLostError,
+  StateProcessLease,
+} from "./state.js";
+import { listenHealthServer, MakerHealth } from "./health.js";
+import { AdmissionBackoff } from "./admission.js";
+
+import { createMakerEngine, type EngineControl } from "./maker-engine.js";
+import { RequestMaker, type BalanceReader } from "./request-mode.js";
+
+const cfg: Config = loadConfig();
+const deployment = makeDeploymentIdentity(cfg);
+const book = new OrderBookClient(cfg.orderbookUrl, cfg.netTimeoutMs);
+const eth = new EthLeg(cfg);
+const qrl = new QrlLeg(cfg);
+const protocolSigner = new ProtocolSigner(cfg.qrlHexseed);
+const stateLease = StateProcessLease.acquire(cfg.stateFile, {
+  deploymentFingerprint: deployment.configFingerprint,
+  ethAccount: eth.address.toLowerCase(),
+  qrlAccount: protocolSigner.address.toLowerCase(),
+});
+// Set the moment this process stops owning the state lease. Every loop reads
+// it, so no further work is attempted while shutdown runs.
+const control: EngineControl = {
+  leaseLost: false,
+  stopping: false,
+  running: false,
+};
+stateLease.startHeartbeat((reason) => void exitOnLostLease(reason));
+let state: StateFile;
+try {
+  state = new StateFile(
+    cfg.stateFile,
+    deployment,
+    undefined,
+    () => {
+      stateLease.assertOwned();
+    },
+    stateModeFor(cfg),
+  );
+} catch (error) {
+  stateLease.close();
+  protocolSigner.close();
+  throw error;
+}
+const health = new MakerHealth({
+  deploymentFingerprint: deployment.configFingerprint,
+  assets: cfg.assets,
+  draining: cfg.drain,
+  staleAfterMs: cfg.healthStaleS * 1000,
+});
+
+const legRpc: Record<LegKey, LegRpc> = {
+  eth: {
+    url: cfg.ethRpcUrl,
+    ns: "eth",
+    trustedClaimRpc: process.env.MM_ETH_TRUSTED_CLAIM_RPC === "true",
+    htlc: cfg.ethHtlc,
+    timeoutMs: cfg.netTimeoutMs,
+    logChunkBlocks: cfg.logChunkBlocks,
+  },
+  qrl: {
+    url: cfg.qrlRpcUrl,
+    ns: "qrl",
+    trustedClaimRpc: process.env.MM_QRL_TRUSTED_CLAIM_RPC === "true",
+    htlc: cfg.qrlHtlc,
+    timeoutMs: cfg.netTimeoutMs,
+    logChunkBlocks: cfg.logChunkBlocks,
+  },
+};
+
+const nowS = (): number => Math.floor(Date.now() / 1000);
+const short = (id: string): string => id.slice(0, 8);
+const log = (...args: unknown[]) => {
+  console.log(`[mm ${new Date().toISOString()}]`, ...args);
+};
+const priceSources =
+  cfg.priceFeed === "coingecko"
+    ? [coingeckoSource(), coinpaprikaSource(cfg.priceFallbackIntervalS)]
+    : [
+        mexcSource(),
+        biconomySource(),
+        coingeckoSource(),
+        coinpaprikaSource(cfg.priceFallbackIntervalS),
+      ];
+const feed = new PriceFeed({
+  sources: priceSources,
+  compareSources: true,
+  refreshS: cfg.priceRefreshS,
+  maxAgeS: cfg.priceMaxAgeS,
+  staticMilli: cfg.priceFeed === "off" ? cfg.midPriceMilli : null,
+  timeoutMs: cfg.netTimeoutMs,
+  log,
+});
+
+async function quoteFinality(): Promise<boolean> {
+  try {
+    await Promise.all(
+      Object.values(legRpc).map((leg) =>
+        readFinalized(
+          leg.ns,
+          (method, params) => rpc(leg.url, method, params, leg.timeoutMs),
+          () => Promise.resolve(),
+          nowS,
+          { budget: finalityForLeg(leg) },
+        ),
+      ),
+    );
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// Set below when this process is a request maker.
+let requestMaker: RequestMaker | undefined;
+
+const engine = createMakerEngine({
+  cfg,
+  deployment,
+  book,
+  eth,
+  qrl,
+  protocolSigner,
+  state,
+  health,
+  feed,
+  legRpc,
+  admissionBackoff: new AdmissionBackoff(),
+  control,
+  nowS,
+  log,
+  requestStop: (reason, exitCode) => void stop(reason, exitCode),
+  exitOnLostLease: (reason) => void exitOnLostLease(reason),
+  quoteFinality,
+  requestStep: async () => {
+    await requestMaker?.step();
+  },
+});
+if (cfg.requestMode !== null) {
+  const balances: BalanceReader = {
+    native: (leg, account) =>
+      leg === "eth" ? eth.balanceOf(account) : qrl.balanceOf(account),
+    token: (token, account) => erc20BalanceOf(legRpc.eth, token, account),
+  };
+  requestMaker = new RequestMaker({
+    cfg,
+    request: cfg.requestMode,
+    deployment,
+    book,
+    signer: protocolSigner,
+    state,
+    feed,
+    eth,
+    qrl,
+    engine,
+    quoteFinality,
+    balances,
+    health,
+    nowS,
+    log,
+  });
+}
+
+/** How often a request maker asks the book for requests addressed to it. */
+const REQUEST_POLL_MS = 3_000;
+let pollTimer: ReturnType<typeof setInterval> | undefined;
+
+/** One poll for requests, run between ticks: it shares the tick's busy flag,
+ *  so the two never overlap and a stop waits for either. */
+async function pollRequests(): Promise<void> {
+  if (
+    requestMaker === undefined ||
+    control.running ||
+    control.stopping ||
+    control.leaseLost
+  ) {
+    return;
+  }
+  control.running = true;
+  try {
+    await requestMaker.poll();
+  } catch (err) {
+    log("request poll error:", err instanceof Error ? err.message : err);
+    if (err instanceof StateFilePoisonedError) {
+      void stop("state durability failure", 1);
+    }
+    if (err instanceof StateLeaseLostError) {
+      void exitOnLostLease(err.message);
+    }
+  } finally {
+    control.running = false;
+  }
+}
+
+let tickTimer: ReturnType<typeof setInterval> | undefined;
+let healthServer: Server | undefined;
+
+async function main(): Promise<void> {
+  if (protocolSigner.address.toLowerCase() !== qrl.address.toLowerCase()) {
+    throw new Error(
+      "protocol signer address does not match the QRL transaction signer",
+    );
+  }
+  assertPortableDeployment(deployment);
+  for (const managed of state.all()) {
+    const order = managed.protocol?.order;
+    if (
+      order !== undefined &&
+      (order.makerEthAccount.toLowerCase() !== eth.address.toLowerCase() ||
+        order.makerQrlAccount.toLowerCase() !==
+          protocolSigner.address.toLowerCase())
+    ) {
+      throw new Error(
+        `portable order ${short(managed.id)} belongs to different operator keys`,
+      );
+    }
+  }
+  healthServer = await listenHealthServer(
+    health,
+    cfg.healthHost,
+    cfg.healthPort,
+  );
+  log(`health endpoint listening on ${cfg.healthHost}:${cfg.healthPort}`);
+  const [ethRpcChainId, qrlRpcChainId] = await Promise.all([
+    getChainId(legRpc.eth),
+    getChainId(legRpc.qrl),
+  ]);
+  assertRuntimeChainIds(deployment, ethRpcChainId, qrlRpcChainId);
+  // Only HTLCv3 answers deliveryGasPolicy(), so this both proves the pinned
+  // addresses are the interface this build settles against and pins the
+  // constants the settlement gas rule adds. A wrong contract generation
+  // stops the daemon here, before a single payout can quietly defer.
+  await Promise.all([
+    assertDeliveryGasPolicy(legRpc.eth),
+    assertDeliveryGasPolicy(legRpc.qrl),
+  ]);
+  health.markRuntimeVerified();
+  if (cfg.drain)
+    log(
+      "drain mode active: cancelling open listings and posting no replacements",
+    );
+  // A record this state file could not read points at money in the contract,
+  // so a silent drop is the one outcome an operator must never get. The next
+  // persist erases the row, and this line is the only trace left.
+  for (const warning of state.warnings) log(`ATTENTION ${warning}`);
+  // Parked credits are money sitting in the contract with no order left to
+  // chase it, so an operator is told at every start, loudly and by name. Split
+  // by owner, because only one kind can actually be collected.
+  const ownParked = state.ownStrandedCredits();
+  const theirParked = state.counterpartyStrandedCredits();
+  if (ownParked.length > 0) {
+    log(
+      `ATTENTION ${ownParked.length} payout credit(s) owed to this maker need an operator. Collect each with withdrawAll(token, to) from the credited account; the entry clears itself within the hour once its balance reads zero, and a drain waits for it. Run \`npm run credits -- list\` with the maker stopped.`,
+    );
+    for (const entry of ownParked) {
+      log(
+        `  stranded (maker): order ${short(entry.orderId)} leg ${entry.leg} amount ${entry.amount} parked ${new Date(entry.parkedAt * 1000).toISOString()}`,
+      );
+    }
+  }
+  if (theirParked.length > 0) {
+    log(
+      `${theirParked.length} parked payout credit(s) are owed to a counterparty. Only their own address can be paid, so if it can never receive, nothing here clears them; they never gate a drain. Dismiss one with \`npm run credits -- dismiss <key>\` when you want it to stop being reported.`,
+    );
+    for (const entry of theirParked) {
+      log(
+        `  parked (counterparty): order ${short(entry.orderId)} leg ${entry.leg} amount ${entry.amount} parked ${new Date(entry.parkedAt * 1000).toISOString()}`,
+      );
+    }
+  }
+  log(`maker eth=${eth.address} qrl=${qrl.address}`);
+  log(
+    `deployment ${deployment.configFingerprint} | ` +
+      `chains ${deployment.ethChainId}/${deployment.qrlChainId} | ` +
+      `HTLCs ${deployment.ethHtlc}/${deployment.qrlHtlc}`,
+  );
+  log(
+    `balances eth=${await eth.balance()} qrl=${await qrl.balance()} | ` +
+      `max inflight ${cfg.maxInflight}, ${cfg.ordersPerLevel} listing(s)/rung, ` +
+      `price ${cfg.priceFeed === "off" ? `static ${cfg.midPriceMilli} milli (ETH pair only)` : `${priceSources.map((s) => s.name).join(" -> ")} feed (coinpaprika >= ${cfg.priceFallbackIntervalS}s apart), reprice > ${cfg.repriceThresholdBps} bps drift`}`,
+  );
+  for (const asset of cfg.assets) {
+    const info = assetInfo(asset);
+    const policy = cfg.assetPolicies.get(asset);
+    if (policy === undefined || cfg.requestMode !== null) continue;
+    const inventory =
+      info.tokenAddress === null
+        ? "native"
+        : `${await erc20BalanceOf(legRpc.eth, info.tokenAddress, eth.address)} base units`;
+    log(
+      `pair QRL/${asset}: inventory ${inventory}, ${policy.ordersPerDirection} rung(s) per direction, ` +
+        `base size ${policy.baseUnits}, reserve ${policy.reserveUnits} (base units)`,
+    );
+  }
+  log(`managing ${state.all().length} persisted order(s)`);
+  await engine.tick();
+  if (!control.stopping) {
+    tickTimer = setInterval(() => void engine.tick(), cfg.tickMs);
+    if (requestMaker !== undefined) {
+      log("request mode: publishing quotes and answering requests");
+      pollTimer = setInterval(() => void pollRequests(), REQUEST_POLL_MS);
+    }
+  }
+}
+
+/**
+ * Another process now owns the state lease, so this maker was displaced and
+ * every further state write is already refused. Shut down and let the
+ * supervisor restart us: the restart either re-acquires the lease or fails
+ * closed against the live holder.
+ */
+async function exitOnLostLease(reason: string): Promise<void> {
+  if (control.leaseLost) return;
+  control.leaseLost = true;
+  log(
+    `FATAL: this maker no longer holds the state lease ${cfg.stateFile}.lock: ${reason}. ` +
+      "It stopped writing state and exits so its supervisor can restart it",
+  );
+  try {
+    await stop("state lease lost", 1);
+  } finally {
+    process.exit(1);
+  }
+}
+
+async function stop(reason: string, exitCode: number): Promise<void> {
+  if (control.stopping) return;
+  control.stopping = true;
+  process.exitCode = exitCode;
+  if (tickTimer !== undefined) clearInterval(tickTimer);
+  if (pollTimer !== undefined) clearInterval(pollTimer);
+  log(`stopping (${reason})`);
+  while (control.running) {
+    await new Promise<void>((resolve) => setTimeout(resolve, 25));
+  }
+  protocolSigner.close();
+  if (healthServer !== undefined) {
+    await new Promise<void>((resolve) =>
+      healthServer?.close(() => {
+        resolve();
+      }),
+    );
+  }
+  stateLease.close();
+}
+
+process.once("SIGTERM", () => void stop("SIGTERM", 0));
+process.once("SIGINT", () => void stop("SIGINT", 0));
+
+main().catch((err: unknown) => {
+  console.error("[mm] fatal:", err);
+  void stop("fatal error", 1);
+});

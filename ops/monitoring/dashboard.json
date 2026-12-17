@@ -1,0 +1,348 @@
+{
+  "uid": "qb-operations",
+  "title": "QuantumBridge operations",
+  "schemaVersion": 39,
+  "refresh": "30s",
+  "time": {
+    "from": "now-6h",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "Settlement RPC",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "quantumbridge"
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 0,
+        "y": 0
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "qb_rpc_up"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "Finality age (seconds)",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "quantumbridge"
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 12,
+        "y": 0
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "qb_finality_age_seconds"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "Finality conflicts",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "quantumbridge"
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 0,
+        "y": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "qb_finality_conflicts_total"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "New swaps enabled",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "quantumbridge"
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 12,
+        "y": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "qb_new_swaps_enabled"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "title": "Active swaps",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "quantumbridge"
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 0,
+        "y": 14
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "qb_active_swaps"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "title": "Pending transactions",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "quantumbridge"
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 12,
+        "y": 14
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "qb_pending_transactions"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "title": "Unknown transactions",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "quantumbridge"
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 0,
+        "y": 21
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "qb_unknown_transactions"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "title": "Claim margin (seconds)",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "quantumbridge"
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 12,
+        "y": 21
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "qb_min_claim_margin_seconds"
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "title": "Secret exposures",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "quantumbridge"
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 0,
+        "y": 28
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "qb_secret_exposure_pending"
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "title": "Stranded credits",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "quantumbridge"
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 12,
+        "y": 28
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "qb_stranded_credits"
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "title": "Available inventory (base units)",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "quantumbridge"
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 0,
+        "y": 35
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "qb_available_inventory"
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "title": "Reserved inventory (base units)",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "quantumbridge"
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 12,
+        "y": 35
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "qb_reserved_inventory"
+        }
+      ]
+    },
+    {
+      "id": 13,
+      "title": "Price age (seconds)",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "quantumbridge"
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 0,
+        "y": 42
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "qb_price_age_seconds"
+        }
+      ]
+    },
+    {
+      "id": 14,
+      "title": "Accrued fees (QRL wei)",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "quantumbridge"
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 12,
+        "y": 42
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "qb_fees_collected"
+        }
+      ]
+    },
+    {
+      "id": 15,
+      "title": "Backup age (seconds)",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "quantumbridge"
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 0,
+        "y": 49
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "qb_backup_age_seconds"
+        }
+      ]
+    },
+    {
+      "id": 16,
+      "title": "Recovery failures",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "quantumbridge"
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 12,
+        "y": 49
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "qb_recovery_failures_total"
+        }
+      ]
+    }
+  ]
+}

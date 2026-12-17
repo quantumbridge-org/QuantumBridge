@@ -1,0 +1,55 @@
+{$QB_PUBLIC_SITE} {
+	encode zstd gzip
+	header {
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		X-Frame-Options DENY
+	}
+	handle /api/status {
+		respond 404
+	}
+	handle /api/* {
+		reverse_proxy orderbook:8091
+	}
+	handle_path /rpc/sepolia {
+		@read method POST
+		handle @read {
+			reverse_proxy {$QB_SEPOLIA_RPC} {
+				header_up Host {upstream_hostport}
+			}
+		}
+		handle {
+			respond 405
+		}
+	}
+	handle_path /rpc/sepolia-logs {
+		@logs method POST
+		handle @logs {
+			reverse_proxy {$QB_SEPOLIA_LOGS_RPC} {
+				header_up Host {upstream_hostport}
+			}
+		}
+		handle {
+			respond 405
+		}
+	}
+	handle_path /rpc/qrl {
+		@qrl method POST
+		handle @qrl {
+			reverse_proxy {$QB_QRL_RPC} {
+				header_up Host {upstream_hostport}
+			}
+		}
+		handle {
+			respond 405
+		}
+	}
+	handle /rpc/* {
+		respond 404
+	}
+	handle {
+		root * /srv
+		try_files {path} /index.html
+		file_server
+	}
+}

@@ -1,0 +1,136 @@
+name: quantumbridge
+services:
+  gateway:
+    image: ${QB_CADDY_IMAGE:?Set a digest-pinned Caddy image}
+    environment:
+      QB_PUBLIC_SITE: ${QB_PUBLIC_SITE:?Set the public site hostname}
+      QB_SEPOLIA_RPC: ${QB_SEPOLIA_RPC:?Set the approved Sepolia testnet origin}
+      QB_SEPOLIA_LOGS_RPC: ${QB_SEPOLIA_LOGS_RPC:?Set the approved Sepolia logs origin}
+      QB_QRL_RPC: ${QB_QRL_RPC:?Set the approved QRL testnet origin}
+    ports: ["80:80", "443:443"]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ${QB_FRONTEND_DIST:?Set the verified frontend dist directory}:/srv:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    networks: [edge, public-book]
+    restart: unless-stopped
+
+  orderbook:
+    image: ${QB_ORDERBOOK_IMAGE:?Set a digest-pinned Orderbook image}
+    environment:
+      ORDERBOOK_HOST: 0.0.0.0
+      PORT: "8091"
+      ORDERBOOK_DATA: /var/lib/quantaswap-orderbook/orders.json
+      ORDERBOOK_FEDERATION_DATA: /var/lib/quantaswap-orderbook/federation.json
+      ORDERBOOK_TRUST_PROXY: none
+    volumes:
+      - orderbook-state:/var/lib/quantaswap-orderbook
+    networks: [public-book, settlement, observation]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 15s
+
+  marketmaker:
+    image: ${QB_MARKETMAKER_IMAGE:?Set a digest-pinned Marketmaker image}
+    environment:
+      MM_ORDERBOOK_URL: http://orderbook:8091/api
+      MM_HEALTH_HOST: 0.0.0.0
+      MM_HEALTH_PORT: "8092"
+      MM_ETH_RPC_URL: ${QB_MAKER_SEPOLIA_RPC:?Set the private Sepolia testnet origin}
+      MM_QRL_RPC_URL: ${QB_MAKER_QRL_RPC:?Set the private QRL testnet origin}
+      MM_ETH_TRUSTED_CLAIM_RPC: ${QB_ETH_TRUSTED_CLAIM_RPC:-false}
+      MM_QRL_TRUSTED_CLAIM_RPC: ${QB_QRL_TRUSTED_CLAIM_RPC:-false}
+      MM_DRAIN: ${QB_DRAIN:-true}
+      MM_ETH_PRIVATE_KEY_FILE: /run/secrets/maker-eth-key
+      MM_QRL_HEXSEED_FILE: /run/secrets/maker-qrl-seed
+      MM_STATE_FILE: /var/lib/quantaswap-marketmaker/state.json
+    secrets: [maker-eth-key, maker-qrl-seed]
+    volumes:
+      - maker-state:/var/lib/quantaswap-marketmaker
+    networks: [settlement, observation, maker-egress]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 30s
+
+  exporter:
+    image: ${QB_NODE_IMAGE:?Set a digest-pinned Node 22 image}
+    user: "1000:1000"
+    command: ["node", "/ops/monitoring/exporter.mjs"]
+    environment:
+      QB_EXPORTER_HOST: 0.0.0.0
+      QB_ORDERBOOK_URL: http://orderbook:8091
+      QB_MAKER_URL: http://marketmaker:8092
+      QB_TELEMETRY_FILE: /run/qb/settlement.json
+      QB_BACKUP_STATUS_FILE: /run/qb/backup-status.json
+    volumes:
+      - .:/ops:ro
+      - ${QB_METRICS_INPUT_DIR:?Set the aggregate-only input directory}:/run/qb:ro
+    networks: [observation]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped
+
+  prometheus:
+    image: ${QB_PROMETHEUS_IMAGE:?Set a digest-pinned Prometheus image}
+    command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.path=/prometheus", "--storage.tsdb.retention.time=15d"]
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - prometheus-data:/prometheus
+    networks: [observation]
+    restart: unless-stopped
+
+  alertmanager:
+    image: ${QB_ALERTMANAGER_IMAGE:?Set a digest-pinned Alertmanager image}
+    command: ["--config.file=/etc/alertmanager/alertmanager.yml", "--storage.path=/alertmanager"]
+    volumes:
+      - ./monitoring/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - alertmanager-data:/alertmanager
+    networks: [observation]
+    restart: unless-stopped
+
+  grafana:
+    image: ${QB_GRAFANA_IMAGE:?Set a digest-pinned Grafana image}
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_SECURITY_ADMIN_PASSWORD__FILE: /run/secrets/grafana-admin
+    secrets: [grafana-admin]
+    volumes:
+      - ./monitoring/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/dashboard.json:/var/lib/qb-dashboards/quantumbridge.json:ro
+      - grafana-data:/var/lib/grafana
+    ports: ["127.0.0.1:3000:3000"]
+    networks: [observation]
+    restart: unless-stopped
+
+networks:
+  edge: {}
+  public-book: { internal: true }
+  settlement: { internal: true }
+  observation: { internal: true }
+  maker-egress: {}
+volumes:
+  caddy-data: {}
+  caddy-config: {}
+  orderbook-state: {}
+  maker-state: {}
+  prometheus-data: {}
+  alertmanager-data: {}
+  grafana-data: {}
+secrets:
+  maker-eth-key:
+    file: ${QB_ETH_KEY_FILE:?Set an operator-managed testnet key file}
+  maker-qrl-seed:
+    file: ${QB_QRL_SEED_FILE:?Set an operator-managed testnet seed file}
+  grafana-admin:
+    file: ${QB_GRAFANA_PASSWORD_FILE:?Set an operator-managed password file}
